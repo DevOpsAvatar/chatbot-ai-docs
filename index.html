@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chatbot platform on AWS: engineering notes | Dennis Chigozirim</title>
+<meta name="description" content="Architecture, decisions, trade-offs, failures and fixes for a two-AZ AWS platform running an AI chatbot with GitOps and DevSecOps controls.">
+<meta name="theme-color" content="#0b7a78">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b7a78'/%3E%3Ctext x='32' y='43' font-family='Arial' font-size='30' font-weight='700' text-anchor='middle' fill='white'%3EDC%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
+<script>try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<style>
+:root{--bg:#f6f8f7;--panel:#fff;--ink:#14201f;--mute:#566866;--line:#d5dedc;--teal:#0b7a78;--teal-soft:#dff1ef;--warn:#a4540b;--warn-soft:#fbeedd;--bad:#a3262e;--bad-soft:#fbe4e5;--ok:#1d7a3e;--ok-soft:#e1f3e7;--n:#eef3f2;--sans:"Bricolage Grotesque",system-ui,sans-serif;--serif:"Source Serif 4",Georgia,serif}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1514;--panel:#142120;--ink:#e6efed;--mute:#9db1ae;--line:#26393a;--teal:#4cc9c3;--teal-soft:#15332f;--warn:#f0b36a;--warn-soft:#32260f;--bad:#f28b92;--bad-soft:#35171a;--ok:#74d49a;--ok-soft:#12301f;--n:#1a2c2b}}
+:root[data-theme="dark"]{--bg:#0d1514;--panel:#142120;--ink:#e6efed;--mute:#9db1ae;--line:#26393a;--teal:#4cc9c3;--teal-soft:#15332f;--warn:#f0b36a;--warn-soft:#32260f;--bad:#f28b92;--bad-soft:#35171a;--ok:#74d49a;--ok-soft:#12301f;--n:#1a2c2b}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 1.06rem/1.7 var(--serif)}
+a{color:var(--teal)}a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+h1,h2,h3{font-family:var(--sans);line-height:1.15;margin:0}
+header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.bar{max-width:1080px;margin:auto;padding:.6rem 1.2rem;display:flex;gap:1rem;align-items:center;justify-content:space-between;font-family:var(--sans)}
+.bar nav{display:flex;gap:1rem;flex-wrap:wrap;font-size:.92rem}.bar nav a{text-decoration:none;color:var(--mute)}.bar nav a:hover{color:var(--teal)}
+.bar b{font-weight:800}
+.tg{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:.3rem .7rem;font:600 .85rem var(--sans);cursor:pointer}
+main{max-width:1080px;margin:auto;padding:0 1.2rem 4rem}
+section{padding:3.2rem 0 0}
+.hero{padding-top:3.5rem}
+.hero h1{font-size:clamp(2.2rem,6vw,4.1rem);font-weight:800;letter-spacing:-.03em;max-width:15ch}
+.hero p.lede{max-width:62ch;font-size:1.15rem;color:var(--mute);margin:1.1rem 0}
+.status{border-left:4px solid var(--teal);background:var(--teal-soft);padding:.9rem 1.1rem;border-radius:0 10px 10px 0;max-width:72ch;font-size:.98rem}
+.btns{display:flex;gap:.7rem;flex-wrap:wrap;margin-top:1.3rem;font-family:var(--sans)}
+.btn{background:var(--teal);color:#fff;text-decoration:none;font-weight:700;padding:.6rem 1.1rem;border-radius:9px}
+:root[data-theme="dark"] .btn{color:#06201e}@media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .btn{color:#06201e}}
+.btn.g{background:none;color:var(--teal);border:1.5px solid var(--teal)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.8rem;margin-top:1.8rem;font-family:var(--sans)}
+.facts div{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:.7rem .9rem}
+.facts b{display:block;font-size:1.25rem}.facts span{color:var(--mute);font-size:.86rem}
+h2{font-size:clamp(1.6rem,3.6vw,2.3rem);font-weight:800;letter-spacing:-.02em;margin-bottom:.5rem}
+.sub{color:var(--mute);max-width:64ch;margin:0 0 1.4rem}
+.diagram{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:1rem}
+.lay{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.6rem;font-family:var(--sans)}
+.lay button{border:1px solid var(--line);background:var(--n);color:var(--ink);border-radius:999px;padding:.3rem .85rem;font:600 .85rem var(--sans);cursor:pointer}
+.lay button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:#fff}
+:root[data-theme="dark"] .lay button[aria-pressed=true]{color:#06201e}@media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .lay button[aria-pressed=true]{color:#06201e}}
+.scroll{overflow-x:auto}svg{display:block;min-width:700px;width:100%;height:auto;font-family:var(--sans)}
+svg .z{fill:none;stroke:var(--mute);stroke-dasharray:5 4;stroke-width:1}
+svg .nd{fill:var(--n);stroke:var(--line);stroke-width:1.2}svg .nd.t{fill:var(--teal-soft);stroke:var(--teal)}svg .nd.w{fill:var(--warn-soft);stroke:var(--warn)}svg .nd.k{fill:var(--ok-soft);stroke:var(--ok)}
+svg text{fill:var(--ink);font-size:11px}svg .lb{fill:var(--mute);font-size:10px}svg .zt{fill:var(--mute);font-size:11px;font-weight:600}
+svg .e{fill:none;stroke-width:2;transition:opacity .2s}svg .e.traffic{stroke:var(--teal)}svg .e.data{stroke:var(--ok)}svg .e.delivery{stroke:var(--bad)}svg .e.ops{stroke:var(--warn)}
+svg[data-f=traffic] .e:not(.traffic),svg[data-f=data] .e:not(.data),svg[data-f=delivery] .e:not(.delivery),svg[data-f=ops] .e:not(.ops){opacity:.08}
+.cap{color:var(--mute);font-size:.9rem;margin:.7rem 0 0}
+details{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:.6rem 0}
+summary{cursor:pointer;padding:.85rem 1.1rem;font:700 1.02rem var(--sans);list-style:none;display:flex;justify-content:space-between;gap:1rem}
+summary::after{content:"+";color:var(--teal);font-size:1.3rem;line-height:1}details[open] summary::after{content:"\2212"}
+summary::-webkit-details-marker{display:none}
+.dl{padding:0 1.1rem 1rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:.9rem}
+.dl h4{margin:0 0 .15rem;font:700 .86rem var(--sans);color:var(--teal)}.dl p{margin:0;font-size:.97rem;line-height:1.55}
+.inc{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:1.1rem 1.2rem;margin:.8rem 0}
+.inc h3{font-size:1.15rem;margin-bottom:.5rem}
+.inc dl{margin:0;display:grid;grid-template-columns:7.5rem 1fr;gap:.35rem 1rem;font-size:.98rem;line-height:1.55}
+.inc dt{font:700 .82rem var(--sans);color:var(--mute);padding-top:.2rem}.inc dd{margin:0}
+@media(max-width:560px){.inc dl{grid-template-columns:1fr}.inc dt{padding:0}}
+.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:.95rem;line-height:1.5}
+th,td{text-align:left;padding:.7rem .9rem;border-bottom:1px solid var(--line);vertical-align:top}th{font:700 .85rem var(--sans);color:var(--mute)}tr:last-child td{border:0}
+.pill{display:inline-block;font:700 .78rem var(--sans);padding:.1rem .55rem;border-radius:999px;white-space:nowrap}
+.p-ok{background:var(--ok-soft);color:var(--ok)}.p-part{background:var(--warn-soft);color:var(--warn)}.p-no{background:var(--bad-soft);color:var(--bad)}
+.gaps{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:.9rem}
+.gap{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:1rem 1.1rem}
+.gap h3{font-size:1.02rem;margin-bottom:.3rem}.gap p{margin:0;font-size:.96rem;line-height:1.55}
+footer{max-width:1080px;margin:auto;padding:2rem 1.2rem 3rem;border-top:1px solid var(--line);color:var(--mute);font-size:.92rem}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}svg .e{transition:none}}
+</style>
+</head>
+<body>
+<header><div class="bar"><b>Chatbot platform notes</b>
+<nav aria-label="Sections"><a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#broke">What broke</a><a href="#proof">Proof</a><a href="#better">Do better</a><a href="#cost">Cost</a></nav>
+<button class="tg" type="button" id="tg" aria-pressed="false">Theme</button></div></header>
+<main>
+<section class="hero" id="top">
+<h1>An AI chatbot on a two-AZ AWS platform, built, broken and written up</h1>
+<p class="lede">A FastAPI chatbot ("Ada") running on EKS behind CloudFront and WAF, shipped by GitHub Actions and ArgoCD, with secret, image and cluster controls. These notes cover why each choice was made, what it cost, what failed, and what I would change.</p>
+<div class="status"><strong>Honest status.</strong> Built and deployed on 8 December 2026, then torn down the same day. Of five failure drills, two are fully proven, two are partly proven, and one found a real gap. This page says which is which.</div>
+<div class="btns"><a class="btn" href="https://github.com/DevOpsAvatar/chatbot-ai-project">Source repository</a><a class="btn g" href="https://devopsavatar.github.io/">Portfolio</a></div>
+<div class="facts"><div><b>2 AZs</b><span>us-east-1, NAT per zone</span></div><div><b>3 environments</b><span>dev, staging, prod namespaces</span></div><div><b>5 drills</b><span>each with its own report</span></div><div><b>$3.46</b><span>spent of a $25 budget (provisional)</span></div></div>
+</section>
+
+<section id="architecture">
+<h2>Architecture</h2>
+<p class="sub">Redrawn from the project's draw.io file. Pick a layer to see one flow at a time.</p>
+<div class="diagram">
+<div class="lay" role="group" aria-label="Diagram layers"><button type="button" data-f="all" aria-pressed="true">All</button><button type="button" data-f="traffic" aria-pressed="false">Request path</button><button type="button" data-f="data" aria-pressed="false">Data</button><button type="button" data-f="delivery" aria-pressed="false">Delivery</button><button type="button" data-f="ops" aria-pressed="false">Secrets and alerts</button></div>
+<div class="scroll"><svg id="dg" data-f="all" viewBox="0 0 800 510" role="img" aria-label="Architecture: users reach CloudFront with WAF, then an ALB across two availability zones, then chatbot pods on EKS, backed by Multi-AZ PostgreSQL and Valkey. A GitHub Actions pipeline pushes to ECR and a deploy branch that ArgoCD syncs into the cluster.">
+<defs><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="context-stroke"/></marker></defs>
+<rect class="z" x="110" y="64" width="560" height="350" rx="6"/><text class="zt" x="120" y="80">VPC 10.0.0.0/16</text>
+<rect class="z" x="120" y="112" width="260" height="292"/><text class="zt" x="130" y="127">Availability zone A</text>
+<rect class="z" x="400" y="112" width="260" height="292"/><text class="zt" x="410" y="127">Availability zone B</text>
+<rect class="z" x="120" y="176" width="540" height="100" style="stroke:var(--teal)"/><text class="zt" x="130" y="191" style="fill:var(--teal)">EKS: dev, staging, prod namespaces (prod pods shown)</text>
+<g class="e traffic" style="stroke:none"></g>
+<rect class="nd" x="10" y="22" width="80" height="34" rx="8"/><text x="50" y="43" text-anchor="middle">Users</text>
+<rect class="nd t" x="140" y="22" width="150" height="34" rx="8"/><text x="215" y="43" text-anchor="middle">CloudFront + WAF</text>
+<rect class="nd" x="350" y="22" width="130" height="34" rx="8"/><text x="415" y="43" text-anchor="middle">S3 failover page</text>
+<rect class="nd w" x="250" y="82" width="260" height="26" rx="6"/><text x="380" y="99" text-anchor="middle">Application Load Balancer (both AZs)</text>
+<rect class="nd w" x="135" y="138" width="230" height="28" rx="6"/><text x="250" y="156" text-anchor="middle">NAT gateway A (public subnet)</text>
+<rect class="nd w" x="415" y="138" width="230" height="28" rx="6"/><text x="530" y="156" text-anchor="middle">NAT gateway B (public subnet)</text>
+<rect class="nd t" x="140" y="206" width="210" height="54" rx="8"/><text x="245" y="229" text-anchor="middle">Chatbot pod</text><text class="lb" x="245" y="245" text-anchor="middle">private subnet</text>
+<rect class="nd t" x="430" y="206" width="210" height="54" rx="8"/><text x="535" y="229" text-anchor="middle">Chatbot pod</text><text class="lb" x="535" y="245" text-anchor="middle">private subnet</text>
+<rect class="nd k" x="130" y="316" width="115" height="46" rx="8"/><text x="187" y="337" text-anchor="middle">RDS primary</text><text class="lb" x="187" y="351" text-anchor="middle">PostgreSQL</text>
+<rect class="nd k" x="256" y="316" width="115" height="46" rx="8"/><text x="313" y="337" text-anchor="middle">Valkey primary</text><text class="lb" x="313" y="351" text-anchor="middle">cache</text>
+<rect class="nd k" x="410" y="316" width="115" height="46" rx="8"/><text x="467" y="337" text-anchor="middle">RDS standby</text><text class="lb" x="467" y="351" text-anchor="middle">Multi-AZ</text>
+<rect class="nd k" x="536" y="316" width="115" height="46" rx="8"/><text x="593" y="337" text-anchor="middle">Valkey replica</text><text class="lb" x="593" y="351" text-anchor="middle">failover</text>
+<rect class="nd" x="690" y="120" width="104" height="46" rx="8"/><text x="742" y="140" text-anchor="middle">Secrets Mgr</text><text class="lb" x="742" y="154" text-anchor="middle">External Secrets</text>
+<rect class="nd" x="690" y="186" width="104" height="46" rx="8"/><text x="742" y="206" text-anchor="middle">Prometheus</text><text class="lb" x="742" y="220" text-anchor="middle">Grafana, Alertmgr</text>
+<rect class="nd" x="690" y="252" width="104" height="40" rx="8"/><text x="742" y="276" text-anchor="middle">Slack + Gmail</text>
+<rect class="nd" x="690" y="312" width="104" height="50" rx="8"/><text x="742" y="332" text-anchor="middle">Audit-log alarms</text><text class="lb" x="742" y="346" text-anchor="middle">flow logs, CW</text>
+<rect class="nd" x="10" y="446" width="76" height="44" rx="8"/><text x="48" y="466" text-anchor="middle">Developer</text><text class="lb" x="48" y="480" text-anchor="middle">git push</text>
+<rect class="nd" x="110" y="440" width="190" height="56" rx="8" style="fill:var(--bad-soft);stroke:var(--bad)"/><text x="205" y="460" text-anchor="middle">GitHub Actions</text><text class="lb" x="205" y="475" text-anchor="middle">gitleaks, tests, Sonar,</text><text class="lb" x="205" y="487" text-anchor="middle">Trivy, SBOM, cosign</text>
+<rect class="nd" x="330" y="446" width="100" height="44" rx="8" style="fill:var(--bad-soft);stroke:var(--bad)"/><text x="380" y="466" text-anchor="middle">Amazon ECR</text><text class="lb" x="380" y="480" text-anchor="middle">immutable tags</text>
+<rect class="nd" x="460" y="440" width="140" height="56" rx="8" style="fill:var(--bad-soft);stroke:var(--bad)"/><text x="530" y="460" text-anchor="middle">deploy branch</text><text class="lb" x="530" y="475" text-anchor="middle">dev, staging, approve,</text><text class="lb" x="530" y="487" text-anchor="middle">prod</text>
+<rect class="nd t" x="630" y="446" width="110" height="44" rx="8"/><text x="685" y="472" text-anchor="middle">ArgoCD (in EKS)</text>
+<path class="e traffic" marker-end="url(#ar)" d="M90 39H140"/><path class="e traffic" marker-end="url(#ar)" d="M215 56V70H300V82"/><text class="lb" x="222" y="68">HTTP, CloudFront prefix list only</text>
+<path class="e traffic" stroke-dasharray="5 4" marker-end="url(#ar)" d="M290 39H350"/><text class="lb" x="296" y="34">on 5xx</text>
+<path class="e traffic" marker-end="url(#ar)" d="M300 108V176H245V206"/><path class="e traffic" marker-end="url(#ar)" d="M460 108V176H535V206"/>
+<path class="e data" marker-end="url(#ar)" d="M215 260V316"/><text class="lb" x="219" y="296">5432</text>
+<path class="e data" marker-end="url(#ar)" d="M285 260V316"/><text class="lb" x="289" y="296">6379 TLS</text>
+<path class="e data" stroke-dasharray="5 4" marker-end="url(#ar)" d="M535 260V290H187V316"/>
+<path class="e data" marker-start="url(#ar)" marker-end="url(#ar)" d="M187 362V380H467V362"/><text class="lb" x="290" y="376">sync replication</text>
+<path class="e data" stroke-dasharray="2 4" d="M313 362V372"/>
+<path class="e ops" marker-end="url(#ar)" d="M245 206V172H135" style="opacity:0"/>
+<path class="e delivery" marker-end="url(#ar)" d="M86 468H110"/><path class="e delivery" marker-end="url(#ar)" d="M300 468H330"/><text class="lb" x="304" y="462">OIDC</text>
+<path class="e delivery" marker-end="url(#ar)" d="M205 440V430H530V440" style="opacity:.9"/><text class="lb" x="340" y="426">new tag</text>
+<path class="e delivery" marker-end="url(#ar)" d="M600 468H630"/><text class="lb" x="602" y="462">pull</text>
+<path class="e delivery" marker-end="url(#ar)" d="M685 446V420H600V276" /><text class="lb" x="606" y="432">sync</text>
+<path class="e ops" marker-end="url(#ar)" d="M742 166V176H660V190"/><text class="lb" x="672" y="172">secrets</text>
+<path class="e ops" marker-end="url(#ar)" d="M660 209H690"/><path class="e ops" marker-end="url(#ar)" d="M742 232V252"/><text class="lb" x="748" y="246">alerts</text>
+</svg></div>
+<p class="cap">Egress from private subnets leaves through the NAT gateway in the same zone, so losing one zone does not break the other's outbound path. Environments are namespaces in one cluster; only production has RDS and Valkey.</p>
+</div>
+</section>
+
+<section id="decisions">
+<h2>Decisions and trade-offs</h2>
+<p class="sub">Each card lists what I chose, why, what it costs me, and the alternative I rejected. Open any one.</p>
+<details open><summary>EKS only, with ArgoCD<span></span></summary><div class="dl">
+<div><h4>Chose</h4><p>One orchestrator: EKS, managed node group of 2 x m7i-flex.large, built with Terraform community modules.</p></div>
+<div><h4>Why</h4><p>ArgoCD and the Kubernetes drills need Kubernetes. Running ECS as well would mean two platforms to learn and secure.</p></div>
+<div><h4>Cost</h4><p>A control-plane fee and a bigger learning curve. Nodes are fixed at 2 (max 4) because no node autoscaler is installed.</p></div>
+<div><h4>Rejected</h4><p>ECS Fargate is simpler and has no control-plane fee, but ArgoCD does not deploy to it. Karpenter would scale better but needs more setup.</p></div></div></details>
+<details><summary>Two AZs with a NAT gateway in each<span></span></summary><div class="dl">
+<div><h4>Chose</h4><p>Public, private and data subnets in two zones, NACLs plus security groups, a free S3 gateway endpoint, flow logs kept 7 days.</p></div>
+<div><h4>Why</h4><p>It survives one zone failing, and egress has no cross-zone dependency.</p></div>
+<div><h4>Cost</h4><p>Two NATs double that line of the bill, and NACLs are stateless, so they are easy to break replication with.</p></div>
+<div><h4>Rejected</h4><p>One NAT is cheaper but is a single point of failure. Three AZs give more headroom for more money.</p></div></div></details>
+<details><summary>CloudFront, WAF and an ALB locked to CloudFront<span></span></summary><div class="dl">
+<div><h4>Chose</h4><p>CloudFront with managed WAF rules and a rate limit in front of an ALB whose security group only allows the CloudFront prefix list.</p></div>
+<div><h4>Why</h4><p>HTTPS without owning a domain, one place to attach WAF, and no direct route to the ALB. The community ingress-nginx in the original brief was retired in March 2026.</p></div>
+<div><h4>Cost</h4><p>Traffic from CloudFront to the ALB is plain HTTP, so no real personal data belongs here. Any CloudFront distribution is in that prefix list.</p></div>
+<div><h4>Rejected</h4><p>Cloudflare in front (two caches and two WAFs to debug). Better isolation later: ACM certificate on the ALB, a secret origin header or VPC origins.</p></div></div></details>
+<details><summary>Cache in Valkey, never at the CDN<span></span></summary><div class="dl">
+<div><h4>Chose</h4><p>Cache replies in Valkey, keyed on a hash of the message.</p></div>
+<div><h4>Why</h4><p>Chat replies are POSTs and could be served to the wrong person from a CDN cache.</p></div>
+<div><h4>Cost</h4><p>The cache is still shared between users, so a real product would scope keys per user.</p></div>
+<div><h4>Rejected</h4><p>CDN caching of chat responses, which the original brief suggested.</p></div></div></details>
+<details><summary>Pull-based GitOps, build once and promote<span></span></summary><div class="dl">
+<div><h4>Chose</h4><p>CI renders manifests to a <code>deploy</code> branch; ArgoCD pulls and self-heals. One signed image goes dev, then staging, then production after manual approval.</p></div>
+<div><h4>Why</h4><p>CI holds no cluster credentials, Git is the record, and what was tested is what ships.</p></div>
+<div><h4>Cost</h4><p>One more system to run, and manual hotfixes get reverted. The <code>deploy</code> branch needs protection too.</p></div>
+<div><h4>Rejected</h4><p>CI running kubectl against the cluster, which means storing cluster credentials in CI.</p></div></div></details>
+<details><summary>Environments as namespaces in one cluster<span></span></summary><div class="dl">
+<div><h4>Chose</h4><p>dev, staging and prod namespaces; no database or cache outside production.</p></div>
+<div><h4>Why</h4><p>Almost no extra cost and far less setup time.</p></div>
+<div><h4>Cost</h4><p>A cluster failure or upgrade hits all three, and staging will not catch database or cache problems.</p></div>
+<div><h4>Rejected</h4><p>Separate accounts or clusters, which is what companies often do.</p></div></div></details>
+<details><summary>EKS audit-log alarms instead of GuardDuty<span></span></summary><div class="dl">
+<div><h4>Chose</h4><p>CloudWatch metric filters and alarms on pod exec, secret reads and hostNetwork pods.</p></div>
+<div><h4>Why</h4><p>GuardDuty returned <code>SubscriptionRequiredException</code> on the Free plan, and upgrading to Paid cannot be undone.</p></div>
+<div><h4>Cost</h4><p>Only catches behaviour I wrote a rule for. No threat intelligence, anomaly detection or crypto-mining findings.</p></div>
+<div><h4>Rejected</h4><p>GuardDuty on a Paid plan, which is the production answer.</p></div></div></details>
+<details><summary>Terraform state in S3 with a lock table<span></span></summary><div class="dl">
+<div><h4>Chose</h4><p>Versioned, encrypted S3 bucket created outside Terraform, a DynamoDB lock table, and the bucket name passed at init.</p></div>
+<div><h4>Why</h4><p>State is never only on a laptop, and the repo is public so the account ID stays out of it.</p></div>
+<div><h4>Cost</h4><p>State holds generated database and cache passwords in plain text, so bucket access equals password access.</p></div>
+<div><h4>Rejected</h4><p>The DynamoDB setting is deprecated; <code>use_lockfile = true</code> is the move.</p></div></div></details>
+</section>
+
+<section id="broke">
+<h2>What broke and how it was fixed</h2>
+<p class="sub">Real failures from the 8 December build, with the evidence trail in the repo's reports.</p>
+<article class="inc"><h3>Production pods never appeared</h3><dl>
+<dt>Symptom</dt><dd>ArgoCD synced, <code>chatbot-prod</code> went Degraded, and <code>kubectl get pods</code> showed no resources. A <code>ChatbotUnavailable</code> alert reached Slack and Gmail within about 2 minutes.</dd>
+<dt>Cause</dt><dd>The CloudWatch add-on injected an OpenTelemetry init container, and the <code>restricted</code> Pod Security level rejected it. Dev and staging had been patched; the prod overlay had not.</dd>
+<dt>Fix</dt><dd>Disabled the injection annotations in the prod overlay, committed to <code>main</code>, re-ran the pipeline, approved. No manual cluster edits, so self-heal never fought the fix.</dd>
+<dt>Lesson</dt><dd>Fix every overlay at once. Disabling injection also removes auto-instrumentation, and whether application logs reached CloudWatch was never verified.</dd></dl></article>
+<article class="inc"><h3>The secret scanner passed for the wrong reason</h3><dl>
+<dt>Symptom</dt><dd>Three commits with AWS example keys went through the <code>secrets-scan</code> job and an image was built.</dd>
+<dt>Cause</dt><dd>Those are the dummy keys from AWS's documentation. The same scanner missed them yet caught a random key, which is consistent with it ignoring documented examples. The exact rule was not confirmed.</dd>
+<dt>Fix</dt><dd>Re-tested with a random 40-character key: blocked by the pre-commit hook, and by CI after 12 seconds even with <code>--no-verify</code>. Every deploy job was skipped.</dd>
+<dt>Lesson</dt><dd>A green security job is not proof it works. Also, the PR still showed a merge button, so the gate is not enforced until branch protection requires it.</dd></dl></article>
+<article class="inc"><h3>A bad memory limit shipped with a green pipeline</h3><dl>
+<dt>Symptom</dt><dd>With a 10Mi limit pushed on purpose to dev, the new pod went CrashLoopBackOff while the old pod kept serving.</dd>
+<dt>Cause</dt><dd>The deploy jobs only write manifests to a branch, so the pipeline cannot know whether pods become healthy.</dd>
+<dt>Fix</dt><dd>Reverted through Git (no <code>kubectl edit</code>). The rolling update with maxUnavailable 0 protected availability.</dd>
+<dt>Lesson</dt><dd>This is a real gap. It needs a post-deploy health gate and an OOMKilled alert.</dd></dl></article>
+<article class="inc"><h3>The load test that proved nothing</h3><dl>
+<dt>Symptom</dt><dd>During the node-loss drill, k6 reported 5221 of 5221 requests failed with 0 bytes received.</dd>
+<dt>Cause</dt><dd>Most likely it was aimed at a local address whose port-forward had died, not at the CloudFront URL.</dd>
+<dt>Fix</dt><dd>Not fixed in this run. The screenshot is kept as a record, labelled as not evidence, and the report lists exactly what to re-run.</dd>
+<dt>Lesson</dt><dd>A test that never reaches the target measures nothing. Claiming availability from it would have been wrong.</dd></dl></article>
+<article class="inc"><h3>Smaller failures found only by running it</h3><dl>
+<dt>Image build</dt><dd>Trivy blocked on CVEs in pip's vendored packages. Removed pip from the runtime image, which also removes runtime package installs.</dd>
+<dt>OIDC trust</dt><dd>GitHub's subject includes numeric IDs, so a plain-name trust policy was refused. Switched to the immutable subject.</dd>
+<dt>SNS</dt><dd>The topic policy failed to apply until each statement had a unique <code>Sid</code>.</dd>
+<dt>Network</dt><dd>Hotspot DNS dropped mid-apply. Re-running <code>terraform apply</code> finished the job because Terraform is safe to repeat.</dd></dl></article>
+</section>
+
+<section id="proof">
+<h2>What is proven and what is not</h2>
+<p class="sub">Each drill, with the strength of its evidence.</p>
+<div class="tbl"><table><thead><tr><th>Drill</th><th>Result</th><th>What the evidence shows</th></tr></thead><tbody>
+<tr><td>1 Pipeline failure</td><td><span class="pill p-ok">Proven</span></td><td>A wrong assertion failed the <code>test</code> job; build and deploy jobs were skipped and the live site stayed up.</td></tr>
+<tr><td>2 AZ failure</td><td><span class="pill p-part">Partly</span></td><td>Node terminated and replaced, pods Running again, RDS failover started. Availability during the loss is not proven because the k6 run failed.</td></tr>
+<tr><td>3 Threat detection</td><td><span class="pill p-part">Partly</span></td><td>An XSS probe got a 403 at the CloudFront edge. The audit-log alarms were built but never exercised, and the matching WAF rule was not captured.</td></tr>
+<tr><td>4 Credential leak</td><td><span class="pill p-part">Partly</span></td><td>Random key blocked at the hook and in CI. AWS example keys were missed, and the production leg was not run.</td></tr>
+<tr><td>5 OOMKilled release</td><td><span class="pill p-no">Gap found</span></td><td>Old pod kept serving and Git revert fixed it, but the pipeline stayed green during the crash loop.</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="better">
+<h2>What I would do better</h2>
+<p class="sub">Ordered by how much risk each one removes.</p>
+<div class="gaps">
+<div class="gap"><h3>Gate deploys on health</h3><p>Add <code>argocd app wait --health</code> or <code>kubectl rollout status</code> to the pipeline, an OOMKilled alert, and a LimitRange per namespace.</p></div>
+<div class="gap"><h3>Enforce the security gate</h3><p>Require <code>secrets-scan</code> through branch protection on <code>main</code> and <code>deploy</code>, then add custom rules for the cases the scanner skips.</p></div>
+<div class="gap"><h3>Redo the AZ drill properly</h3><p>Point k6 at the CloudFront URL with a checked threshold, record the error rate and time to a Ready node, and capture the RDS "failover completed" event.</p></div>
+<div class="gap"><h3>Lock the origin properly</h3><p>The ALB header condition was probably never effective, because its annotation is named <code>conditions.default</code> while the service is <code>chatbot</code>. Use a random value in Secrets Manager with the right annotation, then add TLS with a domain.</p></div>
+<div class="gap"><h3>Settle logging</h3><p>Verify whether application logs reach CloudWatch, then pick Fluent Bit as a DaemonSet or the add-on's own agent instead of guessing.</p></div>
+<div class="gap"><h3>Harden the app and data</h3><p>Add user authentication, replace the database owner account with a least-privilege user, and verify cosign signatures at admission with Kyverno.</p></div>
+<div class="gap"><h3>Exercise the detection layer</h3><p>Trigger the pod-exec and secret-read alarms for real, and move to GuardDuty if the plan allows.</p></div>
+<div class="gap"><h3>Close small loops</h3><p>Verify the budget alert email (it showed "0/1 verified"), move to <code>use_lockfile</code>, and add node autoscaling.</p></div>
+</div>
+</section>
+
+<section id="cost">
+<h2>Cost</h2>
+<p class="sub">Planning estimate about $0.55 per hour, but I budgeted $1 to $1.50 per hour to be safe, and destroyed everything the same day.</p>
+<div class="tbl"><table><thead><tr><th>Item</th><th>About $/hour</th></tr></thead><tbody>
+<tr><td>EKS control plane</td><td>0.10</td></tr><tr><td>2 x m7i-flex.large nodes</td><td>0.19</td></tr><tr><td>2 NAT gateways (plus data)</td><td>0.09</td></tr><tr><td>ALB and public IPv4</td><td>0.05</td></tr><tr><td>RDS db.t3.micro Multi-AZ</td><td>0.04</td></tr><tr><td>2 x cache.t3.micro</td><td>0.03</td></tr><tr><td>Logs, WAF, KMS, secrets, other</td><td>0.05</td></tr></tbody></table></div>
+<p class="cap">Observed: AWS Budgets showed $3.46 of $25 shortly after teardown. Billing lags up to a day, so that figure is provisional. A forgotten month would be about $400.</p>
+</section>
+</main>
+<footer>Written by Dennis Chigozirim. Source and full reports: <a href="https://github.com/DevOpsAvatar/chatbot-ai-project">chatbot-ai-project</a>. Portfolio: <a href="https://devopsavatar.github.io/">devopsavatar.github.io</a>.</footer>
+<script>
+(function(){
+var r=document.documentElement,b=document.getElementById("tg"),m=matchMedia("(prefers-color-scheme: dark)");
+function cur(){var s=r.getAttribute("data-theme");return s||(m.matches?"dark":"light")}
+function sy(){b.setAttribute("aria-pressed",cur()==="dark")}
+b.onclick=function(){var n=cur()==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sy()};sy();
+var d=document.getElementById("dg"),bs=document.querySelectorAll(".lay button");
+bs.forEach(function(x){x.onclick=function(){d.setAttribute("data-f",x.dataset.f);bs.forEach(function(y){y.setAttribute("aria-pressed",y===x)})}});
+})();
+</script>
+</body>
+</html>
