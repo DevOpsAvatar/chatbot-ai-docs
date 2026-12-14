@@ -76,13 +76,14 @@ footer{max-width:1080px;margin:auto;padding:2rem 1.2rem 3rem;border-top:1px soli
 </head>
 <body>
 <header><div class="bar"><b>Chatbot platform notes</b>
-<nav aria-label="Sections"><a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#broke">What broke</a><a href="#proof">Proof</a><a href="#better">Do better</a><a href="#cost">Cost</a></nav>
+<nav aria-label="Sections"><a href="v2.html">Version 2</a><a href="#architecture">Architecture</a><a href="#decisions">Decisions</a><a href="#broke">What broke</a><a href="#proof">Proof</a><a href="#better">Do better</a><a href="#cost">Cost</a></nav>
 <button class="tg" type="button" id="tg" aria-pressed="false">Theme</button></div></header>
 <main>
 <section class="hero" id="top">
 <h1>An AI chatbot on a two-AZ AWS platform, built, broken and written up</h1>
 <p class="lede">A FastAPI chatbot ("Ada") running on EKS behind CloudFront and WAF, shipped by GitHub Actions and ArgoCD, with secret, image and cluster controls. These notes cover why each choice was made, what it cost, what failed, and what I would change.</p>
 <div class="status"><strong>Honest status.</strong> Built and deployed on 8 December 2026, then torn down the same day. Of five failure drills, two are fully proven, two are partly proven, and one found a real gap. This page says which is which.</div>
+<p class="status" style="margin-top:.8rem"><strong>This page covers version 1.</strong> Version 2 retried the weak drills and fixed the gaps listed below. <a href="v2.html">Read the version 2 notes.</a></p>
 <div class="btns"><a class="btn" href="https://github.com/DevOpsAvatar/chatbot-ai-project">Source repository</a><a class="btn g" href="https://devopsavatar.github.io/">Portfolio</a></div>
 <div class="facts"><div><b>2 AZs</b><span>us-east-1, NAT per zone</span></div><div><b>3 environments</b><span>dev, staging, prod namespaces</span></div><div><b>5 drills</b><span>each with its own report</span></div><div><b>$3.46</b><span>spent of a $25 budget (provisional)</span></div></div>
 </section>
